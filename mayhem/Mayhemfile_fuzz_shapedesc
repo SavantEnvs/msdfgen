@@ -1,0 +1,8 @@
+project: savantenvs/msdfgen
+target: fuzz_shapedesc
+testsuite:
+  - https://$MAYHEM_DOMAIN/$MAYHEM_PROJECT/$MAYHEM_TARGET/testsuite.tar
+  - file://mayhem/fuzz_shapedesc/testsuite
+cmds:
+  - cmd: /mayhem/fuzz_shapedesc
+    libfuzzer: true

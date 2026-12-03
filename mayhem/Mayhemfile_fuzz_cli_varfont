@@ -1,0 +1,8 @@
+project: savantenvs/msdfgen
+target: fuzz_cli_varfont
+testsuite:
+  - https://$MAYHEM_DOMAIN/$MAYHEM_PROJECT/$MAYHEM_TARGET/testsuite.tar
+  - file://mayhem/fuzz_cli_varfont/testsuite
+cmds:
+  - cmd: /mayhem/fuzz_cli_varfont
+    libfuzzer: true
