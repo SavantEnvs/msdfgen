@@ -39,6 +39,8 @@ Contour &Shape::addContour() {
 bool Shape::validate() const {
     for (std::vector<Contour>::const_iterator contour = contours.begin(); contour != contours.end(); ++contour) {
         if (!contour->edges.empty()) {
+            if (!contour->edges.back())
+                return false;
             Point2 corner = contour->edges.back()->point(1);
             for (std::vector<EdgeHolder>::const_iterator edge = contour->edges.begin(); edge != contour->edges.end(); ++edge) {
                 if (!*edge)
@@ -49,6 +51,14 @@ bool Shape::validate() const {
             }
         }
     }
+    return true;
+}
+
+static bool isZeroLength(const EdgeSegment *edge) {
+    const Point2 *p = edge->controlPoints();
+    for (int i = 1; i <= edge->type(); ++i)
+        if (p[i] != p[0])
+            return false;
     return true;
 }
 
@@ -74,6 +84,10 @@ static void deconvergeEdge(EdgeHolder &edgeHolder, int param, Vector2 vector) {
 
 void Shape::normalize() {
     for (std::vector<Contour>::iterator contour = contours.begin(); contour != contours.end(); ++contour) {
+        // Remove zero-length edge segments
+        for (int i = (int) contour->edges.size(); i--;)
+            if (isZeroLength(contour->edges[i]))
+                contour->edges.erase(contour->edges.begin()+i);
         if (contour->edges.size() == 1) {
             EdgeSegment *parts[3] = { };
             contour->edges[0]->splitInThirds(parts[0], parts[1], parts[2]);

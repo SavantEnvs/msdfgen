@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstring>
 #include <climits>
+#include <cfloat>
 #include <string>
 
 #include "msdfgen.h"
@@ -68,37 +69,43 @@ static bool validateBitmapDimensions(unsigned width, unsigned height) {
     return width > 0 && height > 0 && (unsigned long long) width*height <= (unsigned long long) (INT_MAX/4);
 }
 
-static bool parseUnsigned(unsigned &value, const char *arg) {
-    char *end = NULL;
-    value = (unsigned) strtoul(arg, &end, 10);
-    return end > arg && !*end;
-}
-
-static bool parseUnsignedDecOrHex(unsigned &value, const char *arg) {
-    char *end = NULL;
-    if (arg[0] == '0' && (arg[1] == 'x' || arg[1] == 'X')) {
-        arg += 2;
-        value = (unsigned) strtoul(arg, &end, 16);
-    } else
-        value = (unsigned) strtoul(arg, &end, 10);
-    return end > arg && !*end;
-    }
-
 static bool parseUnsignedLL(unsigned long long &value, const char *arg) {
     if (*arg >= '0' && *arg <= '9') {
         value = 0;
         do {
+            unsigned long long prevValue = value;
             value = 10*value+(*arg++-'0');
+            if (value/10 != prevValue)
+                return false;
         } while (*arg >= '0' && *arg <= '9');
         return !*arg;
-}
+    }
     return false;
+}
+
+static bool parseUnsigned(unsigned &value, const char *arg) {
+    unsigned long long llValue;
+    if (parseUnsignedLL(llValue, arg) && llValue <= UINT_MAX) {
+        value = (unsigned) llValue;
+        return true;
+    }
+    return false;
+}
+
+static bool parseUnsignedDecOrHex(unsigned &value, const char *arg) {
+    if (arg[0] == '0' && (arg[1] == 'x' || arg[1] == 'X')) {
+        char *end = NULL;
+        arg += 2;
+        value = (unsigned) strtoul(arg, &end, 16);
+        return end > arg && !*end;
+    }
+    return parseUnsigned(value, arg);
 }
 
 static bool parseDouble(double &value, const char *arg) {
     char *end = NULL;
     value = strtod(arg, &end);
-    return end > arg && !*end;
+    return end > arg && !*end && fabs(value) <= DBL_MAX;
 }
 
 static bool parseAngle(double &value, const char *arg) {
@@ -108,9 +115,9 @@ static bool parseAngle(double &value, const char *arg) {
         arg = end;
         if (*arg == 'd' || *arg == 'D') {
             ++arg;
-        value *= M_PI/180;
-    }
-        return !*arg;
+            value *= M_PI/180;
+        }
+        return !*arg && value >= 0 && value <= M_PI;
     }
     return false;
 }
@@ -191,19 +198,23 @@ static FontHandle *loadVarFont(FreetypeHandle *library, const char *filename, bo
     if (font && *filename++ == '?') {
         do {
             buffer.clear();
-            while (*filename && *filename != '=')
+            while (*filename && *filename != '=' && *filename != '&')
                 buffer.push_back(*filename++);
-            if (*filename == '=') {
-                char *end = NULL;
-                double value = strtod(++filename, &end);
-                if (end > filename) {
-                    filename = end;
-                    if (!((buffer.size() == 4 && setFontVariationAxis(library, font, FontVariationAxis::Tag(buffer.c_str()), value)) || setFontVariationAxis(library, font, buffer.c_str(), value))) {
-                        badAxes = true;
-                        fprintf(stderr, "Font variation axis \"%s\" not found.\n", buffer.c_str());
-                    }
+            char *end = NULL;
+            double value = 0;
+            if (*filename == '=')
+                value = strtod(++filename, &end);
+            if (end && end > filename && (!*end || *end == '&')) {
+                if (!((buffer.size() == 4 && setFontVariationAxis(library, font, FontVariationAxis::Tag(buffer.c_str()), value)) || setFontVariationAxis(library, font, buffer.c_str(), value))) {
+                    badAxes = true;
+                    fprintf(stderr, "Font variation axis \"%s\" not found.\n", buffer.c_str());
                 }
+            } else {
+                badAxes = true;
+                fprintf(stderr, "Invalid value of font variation axis \"%s\".\n", buffer.c_str());
             }
+            while (*filename && *filename != '&')
+                ++filename;
         } while (*filename++ == '&');
     }
     return font;
@@ -259,7 +270,7 @@ static bool writeBinBitmap(FILE *file, const float *values, int cols, int rows, 
     return true;
 }
 
-#ifdef __BIG_ENDIAN__
+#ifdef MSDFGEN_BIG_ENDIAN
 static bool writeBinBitmapFloatBE(FILE *file, const float *values, int cols, int rows, int rowStride)
 #else
 static bool writeBinBitmapFloat(FILE *file, const float *values, int cols, int rows, int rowStride)
@@ -272,7 +283,7 @@ static bool writeBinBitmapFloat(FILE *file, const float *values, int cols, int r
     return true;
 }
 
-#ifdef __BIG_ENDIAN__
+#ifdef MSDFGEN_BIG_ENDIAN
 static bool writeBinBitmapFloat(FILE *file, const float *values, int cols, int rows, int rowStride)
 #else
 static bool writeBinBitmapFloatBE(FILE *file, const float *values, int cols, int rows, int rowStride)
@@ -305,7 +316,7 @@ static const char *writeOutput(const BitmapConstSection<float, N> &bitmap, const
             if (cmpExtension(filename, ".png")) format = PNG;
         #else
             if (cmpExtension(filename, ".png"))
-                return "PNG format is not available in core-only version.";
+                return "PNG format is not available in this version.";
         #endif
             else if (cmpExtension(filename, ".bmp")) format = BMP;
             else if (cmpExtension(filename, ".tiff") || cmpExtension(filename, ".tif")) format = TIFF;
@@ -349,7 +360,9 @@ static const char *writeOutput(const BitmapConstSection<float, N> &bitmap, const
             default:;
         }
     } else {
-        if (format == AUTO || format == TEXT)
+        if (format == AUTO)
+            format = TEXT;
+        if (format == TEXT)
             writeTextBitmap(stdout, bitmap.pixels, N*bitmap.width, bitmap.height, bitmap.rowStride);
         else if (format == TEXT_FLOAT)
             writeTextBitmapFloat(stdout, bitmap.pixels, N*bitmap.width, bitmap.height, bitmap.rowStride);
@@ -469,7 +482,12 @@ static const char *const helpText =
     "  -exportsvg <filename.svg>\n"
         "\tSaves the shape geometry into a simple SVG file.\n"
     "  -fillrule <nonzero / evenodd / positive / negative>\n"
+#ifdef MSDFGEN_USE_SKIA
+        "\tSets the fill rule for path preprocessing and the scanline pass. Default is nonzero.\n"
+        "\tPath preprocessing does not support positive and negative and will be disabled if either is selected.\n"
+#else
         "\tSets the fill rule for the scanline pass. Default is nonzero.\n"
+#endif
 #if defined(MSDFGEN_EXTENSIONS) && !defined(MSDFGEN_DISABLE_PNG)
     "  -format <png / bmp / tiff / rgba / fl32 / text / textfloat / bin / binfloat / binfloatbe>\n"
 #else
@@ -594,6 +612,7 @@ int main(int argc, const char *const *argv) {
             NO_PREPROCESS
         #endif
     );
+    bool explicitPreprocess = false;
     bool legacyMode = false;
     MSDFGeneratorConfig generatorConfig;
     generatorConfig.overlapSupport = geometryPreproc == NO_PREPROCESS;
@@ -653,7 +672,7 @@ int main(int argc, const char *const *argv) {
         #define ARG_CASE_OR ) || !strcmp(arg,
         #define ARG_MODE(s, m) if (!strcmp(arg, s)) { mode = m; ++argPos; continue; }
         #define ARG_IS(s) (!strcmp(argv[argPos], s))
-        #define SET_FORMAT(fmt, ext) do { format = fmt; if (!outputSpecified) output = "output." ext; } while (false)
+        #define SET_FORMAT(fmt, ext) do { format = fmt; if (output && !outputSpecified) output = "output." ext; } while (false)
 
         // Accept arguments prefixed with -- instead of -
         if (arg[0] == '-' && arg[1] == '-')
@@ -682,6 +701,8 @@ int main(int argc, const char *const *argv) {
         ) && (++argPos, true)) {
             input = argv[argPos++];
             const char *charArg = argv[argPos++];
+            unicode = 0;
+            glyphIndexSpecified = false;
             unsigned gi;
             switch (charArg[0]) {
                 case 'p':
@@ -750,6 +771,7 @@ int main(int argc, const char *const *argv) {
         }
         ARG_CASE("-stdout", 0) {
             output = NULL;
+            outputSpecified = false;
             continue;
         }
         ARG_CASE("-legacy", 0) {
@@ -770,6 +792,7 @@ int main(int argc, const char *const *argv) {
         }
         ARG_CASE("-preprocess", 0) {
             geometryPreproc = FULL_PREPROCESS;
+            explicitPreprocess = true;
             continue;
         }
         ARG_CASE("-nooverlap", 0) {
@@ -805,7 +828,7 @@ int main(int argc, const char *const *argv) {
             else if (ARG_IS("png")) SET_FORMAT(PNG, "png");
         #else
             else if (ARG_IS("png"))
-                fputs("PNG format is not available in core-only version.\n", stderr);
+                fputs("PNG format is not available in this version.\n", stderr);
         #endif
             else if (ARG_IS("bmp")) SET_FORMAT(BMP, "bmp");
             else if (ARG_IS("tiff") || ARG_IS("tif")) SET_FORMAT(TIFF, "tiff");
@@ -905,7 +928,7 @@ int main(int argc, const char *const *argv) {
         ARG_CASE("-angle", 1) {
             double at;
             if (!parseAngle(at, argv[argPos++]))
-                ABORT("Invalid angle threshold. Use -angle <min angle> with a positive real number less than PI or a value in degrees followed by 'd' below 180d.");
+                ABORT("Invalid angle threshold. Use -angle <angle> with a real number between 0 and PI or a value in degrees followed by 'd' between 0d and 180d.");
             angleThreshold = at;
             continue;
         }
@@ -972,7 +995,7 @@ int main(int argc, const char *const *argv) {
                 for (int j = 0; allowed[j]; ++j)
                     if (argv[argPos][i] == allowed[j])
                         goto EDGE_COLOR_VERIFIED;
-                ABORT("Invalid edge coloring sequence. Use -edgecolors <color sequence> with only the colors C, M, Y, and W. Separate contours by commas and use ? to keep the default assigment for a contour.");
+                ABORT("Invalid edge coloring sequence. Use -edgecolors <color sequence> with only the colors C, M, Y, and W. Separate contours by commas and use ? to keep the default assignment for a contour.");
             EDGE_COLOR_VERIFIED:;
             }
             edgeAssignment = argv[argPos++];
@@ -981,7 +1004,7 @@ int main(int argc, const char *const *argv) {
         ARG_CASE("-distanceshift", 1) {
             double ds;
             if (!parseDouble(ds, argv[argPos++]))
-                ABORT("Invalid distance shift. Use -distanceshift <shift> with a real value.");
+                ABORT("Invalid distance shift. Use -distanceshift <shift> with a real number.");
             outputDistanceShift = (float) ds;
             continue;
         }
@@ -1035,7 +1058,7 @@ int main(int argc, const char *const *argv) {
         }
         ARG_CASE("-seed", 1) {
             if (!parseUnsignedLL(coloringSeed, argv[argPos++]))
-                ABORT("Invalid seed. Use -seed <N> with N being a non-negative integer.");
+                ABORT("Invalid seed. Use -seed <n> with n being a non-negative integer.");
             continue;
         }
         ARG_CASE("-version", 0) {
@@ -1161,6 +1184,10 @@ int main(int argc, const char *const *argv) {
     // Validate and normalize shape
     if (!shape.validate())
         ABORT("The geometry of the loaded shape is invalid.");
+    if (geometryPreproc == FULL_PREPROCESS && !explicitPreprocess && !(fillRule == FILL_NONZERO || fillRule == FILL_ODD)) {
+        geometryPreproc = NO_PREPROCESS;
+        fputs("Warning: Shape geometry preprocessing has been disabled because it does not support the selected fill rule.\n", stderr);
+    }
     switch (geometryPreproc) {
         case NO_PREPROCESS:
             break;
@@ -1169,7 +1196,7 @@ int main(int argc, const char *const *argv) {
             break;
         case FULL_PREPROCESS:
             #ifdef MSDFGEN_USE_SKIA
-                if (!resolveShapeGeometry(shape))
+                if (!resolveShapeGeometry(shape, fillRule))
                     fputs("Shape geometry preprocessing failed, skipping.\n", stderr);
                 else if (skipColoring) {
                     skipColoring = false;
@@ -1212,11 +1239,13 @@ int main(int argc, const char *const *argv) {
     if (autoFrame) {
         double l = bounds.l, b = bounds.b, r = bounds.r, t = bounds.t;
         Vector2 frame(width, height);
+        const Range &rangeRef = rangeMode == RANGE_PX ? pxRange : range;
+        double outermostDistance = min(rangeRef.lower, rangeRef.upper);
         if (!scaleSpecified) {
             if (rangeMode == RANGE_UNIT)
-                l += range.lower, b += range.lower, r -= range.lower, t -= range.lower;
+                l += outermostDistance, b += outermostDistance, r -= outermostDistance, t -= outermostDistance;
             else
-                frame += 2*pxRange.lower;
+                frame += 2*outermostDistance;
         }
         if (l >= r || b >= t)
             l = 0, b = 0, r = 1, t = 1;
@@ -1235,7 +1264,7 @@ int main(int argc, const char *const *argv) {
             }
         }
         if (rangeMode == RANGE_PX && !scaleSpecified)
-            translate -= pxRange.lower/scale;
+            translate -= outermostDistance/scale;
     }
 
     if (rangeMode == RANGE_PX)
@@ -1338,18 +1367,17 @@ int main(int argc, const char *const *argv) {
     }
 
     if (scanlinePass) {
-        float sdfZeroValue = range.lower != range.upper ? float(range.lower/(range.lower-range.upper)) : .5f;
         switch (mode) {
             case SINGLE:
             case PERPENDICULAR:
-                distanceSignCorrection(sdf, shape, transformation, sdfZeroValue, fillRule);
+                distanceSignCorrection(sdf, shape, transformation, fillRule);
                 break;
             case MULTI:
-                distanceSignCorrection(msdf, shape, transformation, sdfZeroValue, fillRule);
+                distanceSignCorrection(msdf, shape, transformation, fillRule);
                 msdfErrorCorrection(msdf, shape, transformation, postErrorCorrectionConfig);
                 break;
             case MULTI_AND_TRUE:
-                distanceSignCorrection(mtsdf, shape, transformation, sdfZeroValue, fillRule);
+                distanceSignCorrection(mtsdf, shape, transformation, fillRule);
                 msdfErrorCorrection(mtsdf, shape, transformation, postErrorCorrectionConfig);
                 break;
             default:;

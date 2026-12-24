@@ -5,9 +5,6 @@
 
 namespace msdfgen {
 
-// Requires byte reversal for floats on big-endian platform
-#ifndef __BIG_ENDIAN__
-
 template <int N>
 bool saveFl32(BitmapConstSection<float, N> bitmap, const char *filename) {
     if (FILE *f = fopen(filename, "wb")) {
@@ -23,8 +20,17 @@ bool saveFl32(BitmapConstSection<float, N> bitmap, const char *filename) {
         header[11] = byte(bitmap.width>>24);
         header[12] = byte(N);
         fwrite(header, 1, 16, f);
-        for (int y = 0; y < bitmap.height; ++y)
+        for (int y = 0; y < bitmap.height; ++y) {
+        #ifdef MSDFGEN_BIG_ENDIAN
+            for (const float *cur = bitmap(0, y), *end = cur+N*bitmap.width; cur < end; ++cur) {
+                const byte *b = reinterpret_cast<const byte *>(cur);
+                for (int i = int(sizeof(float)); i--;)
+                    fwrite(b+i, 1, 1, f);
+            }
+        #else
             fwrite(bitmap(0, y), sizeof(float), N*bitmap.width, f);
+        #endif
+        }
         fclose(f);
         return true;
     }
@@ -35,7 +41,5 @@ template bool saveFl32(BitmapConstSection<float, 1> bitmap, const char *filename
 template bool saveFl32(BitmapConstSection<float, 2> bitmap, const char *filename);
 template bool saveFl32(BitmapConstSection<float, 3> bitmap, const char *filename);
 template bool saveFl32(BitmapConstSection<float, 4> bitmap, const char *filename);
-
-#endif
 
 }

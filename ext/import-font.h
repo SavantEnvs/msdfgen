@@ -79,13 +79,13 @@ FT_Error readFreetypeOutline(Shape &output, FT_Outline *outline, double scale = 
 
 /// Loads a font file and returns its handle.
 FontHandle *loadFont(FreetypeHandle *library, const char *filename);
-/// Loads a font from binary data and returns its handle.
+/// Loads a font from binary data and returns its handle. The data must remain valid until the font is destroyed.
 FontHandle *loadFontData(FreetypeHandle *library, const byte *data, int length);
 /// Unloads a font.
 void destroyFont(FontHandle *font);
 /// Outputs the metrics of a font.
 bool getFontMetrics(FontMetrics &metrics, FontHandle *font, FontCoordinateScaling coordinateScaling = FONT_SCALING_LEGACY);
-/// Outputs the width of the space and tab characters.
+/// Outputs the width of the space and tab characters. Beware that if the font has no tab glyph (which is common), tabAdvance will be the width of the missing glyph symbol.
 bool getFontWhitespaceWidth(double &spaceAdvance, double &tabAdvance, FontHandle *font, FontCoordinateScaling coordinateScaling = FONT_SCALING_LEGACY);
 /// Outputs the total number of glyphs available in the font.
 bool getGlyphCount(unsigned &output, FontHandle *font);

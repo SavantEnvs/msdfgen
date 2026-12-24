@@ -321,7 +321,7 @@ bool setFontVariationAxis(FreetypeHandle *library, FontHandle *font, const char 
             std::vector<FT_Fixed> coords(master->num_axis);
             if (!FT_Get_Var_Design_Coordinates(font->face, FT_UInt(coords.size()), &coords[0])) {
                 for (FT_UInt i = 0; i < master->num_axis; ++i) {
-                    if (!strcmp(name, master->axis[i].name)) {
+                    if (master->axis[i].name && !strcmp(name, master->axis[i].name)) {
                         coords[i] = DOUBLE_TO_F16DOT16(coordinate);
                         success = true;
                         break;
@@ -345,7 +345,7 @@ bool listFontVariationAxes(std::vector<FontVariationAxis> &axes, FreetypeHandle 
         for (FT_UInt i = 0; i < master->num_axis; ++i) {
             FontVariationAxis &axis = axes[i];
             axis.tag = FontVariationAxis::Tag(master->axis[i].tag);
-            axis.name = master->axis[i].name;
+            axis.name = master->axis[i].name ? master->axis[i].name : "";
             axis.minValue = F16DOT16_TO_DOUBLE(master->axis[i].minimum);
             axis.maxValue = F16DOT16_TO_DOUBLE(master->axis[i].maximum);
             axis.defaultValue = F16DOT16_TO_DOUBLE(master->axis[i].def);

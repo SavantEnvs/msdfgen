@@ -114,10 +114,14 @@ static void pruneCrossedQuadrilaterals(Shape &shape) {
     shape.contours.resize(n);
 }
 
-bool resolveShapeGeometry(Shape &shape) {
+bool resolveShapeGeometry(Shape &shape, FillRule fillRule) {
+    if (!(fillRule == FILL_NONZERO || fillRule == FILL_ODD))
+        return false;
     SkPath skPath;
     shape.normalize();
     shapeToSkiaPath(skPath, shape);
+    if (fillRule == FILL_ODD)
+        skPath.setFillType(SkPathFillType::kEvenOdd);
     if (!Simplify(skPath, &skPath))
         return false;
     // Skia's AsWinding doesn't seem to work for unknown reasons
